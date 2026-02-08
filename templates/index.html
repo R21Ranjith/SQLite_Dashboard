@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>SQLite Dashboard - Database Selection</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <style>
+    :root{
+      --bg-dark:#0f1a2b;--bg-card:#1b2234;--accent:#00e5ff;--text-light:#e0e6ed;--border:#2b3650;
+    }
+    body{background:var(--bg-dark);color:var(--text-light);font-family:Segoe UI, Tahoma, sans-serif;margin:0;padding:1rem;}
+    header{display:flex;align-items:center;justify-content:space-between;gap:1rem;margin-bottom:2rem}
+    h1{margin:0;color:var(--accent)}
+    .container{max-width:1200px;margin:1rem auto;background:var(--bg-card);padding:2rem;border-radius:10px;border:1px solid var(--border)}
+    .upload-section{background:#0f1724;padding:2rem;border-radius:8px;border:1px solid var(--border);margin-bottom:2rem}
+    .upload-area{border:2px dashed var(--accent);border-radius:8px;padding:3rem;text-align:center;cursor:pointer;transition:all 0.3s;display:block}
+    .upload-area:hover{background:rgba(0,229,255,0.05)}
+    .upload-area input[type="file"]{display:none}
+    .upload-content{pointer-events:none}
+    .btn{background:var(--accent);color:#000;border:none;padding:10px 20px;border-radius:6px;cursor:pointer;font-weight:600;transition:all 0.3s}
+    .btn:hover{background:#00cceb;transform:translateY(-2px)}
+    .db-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:1rem;margin-top:2rem}
+    .db-card{background:#0f1724;padding:1.5rem;border-radius:8px;border:1px solid var(--border);cursor:pointer;transition:all 0.3s}
+    .db-card:hover{border-color:var(--accent);transform:translateY(-2px)}
+    .db-card.active{border-color:var(--accent);background:rgba(0,229,255,0.05)}
+    .db-icon{font-size:2rem;margin-bottom:0.5rem}
+    .table-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:0.8rem;margin-top:1rem}
+    .table-item{background:#08111b;padding:1rem;border-radius:6px;border:1px solid var(--border);cursor:pointer;transition:all 0.3s}
+    .table-item:hover{border-color:var(--accent);background:rgba(0,229,255,0.05)}
+    .alert{padding:1rem;border-radius:6px;margin-bottom:1rem}
+    .alert-success{background:rgba(0,229,100,0.1);border:1px solid rgba(0,229,100,0.3);color:#00e564}
+    .alert-warning{background:rgba(255,193,7,0.1);border:1px solid rgba(255,193,7,0.3);color:#ffc107}
+    .alert-danger{background:rgba(220,53,69,0.1);border:1px solid rgba(220,53,69,0.3);color:#dc3545}
+    .section-title{color:var(--accent);margin-bottom:1rem;font-size:1.2rem}
+  </style>
+</head>
+<body>
+  <header>
+    <h1>🗄️ SQLite Dashboard</h1>
+    <div style="color:#9fb3c9">Database Viewer & Analyzer</div>
+  </header>
+
+  <div class="container">
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        {% for category, message in messages %}
+          <div class="alert alert-{{ category }}">{{ message }}</div>
+        {% endfor %}
+      {% endif %}
+    {% endwith %}
+
+    <!-- Upload Section -->
+    <div class="upload-section">
+      <div class="section-title">📤 Upload Database</div>
+      <form method="post" action="{{ url_for('upload_database') }}" enctype="multipart/form-data">
+        <label for="fileInput" class="upload-area">
+          <div class="upload-content">
+            <div class="db-icon">📁</div>
+            <div style="font-size:1.1rem;margin-bottom:0.5rem;font-weight:600">Click to upload SQLite database</div>
+            <div style="color:#9fb3c9;font-size:0.9rem">or drag and drop .db file here</div>
+          </div>
+          <input type="file" name="database" id="fileInput" accept=".db" onchange="this.form.submit()">
+        </label>
+      </form>
+    </div>
+
+    <!-- Available Databases -->
+    {% if databases %}
+    <div>
+      <div class="section-title">💾 Available Databases</div>
+      <div class="db-list">
+        {% for db in databases %}
+        <a href="{{ url_for('select_db', db_name=db) }}" style="text-decoration:none;color:inherit">
+          <div class="db-card {% if db == current_db %}active{% endif %}">
+            <div class="db-icon">🗃️</div>
+            <div style="font-weight:600;margin-bottom:0.3rem">{{ db }}</div>
+            <div style="color:#9fb3c9;font-size:0.85rem">
+              {% if db == current_db %}✓ Currently selected{% else %}Click to select{% endif %}
+            </div>
+          </div>
+        </a>
+        {% endfor %}
+      </div>
+    </div>
+    {% else %}
+    <div style="text-align:center;padding:3rem;color:#9fb3c9">
+      <div style="font-size:3rem;margin-bottom:1rem">📂</div>
+      <div>No databases uploaded yet. Upload a .db file to get started.</div>
+    </div>
+    {% endif %}
+
+    <!-- Tables in Selected Database -->
+    {% if current_db and tables %}
+    <div style="margin-top:2rem">
+      <div class="section-title">📋 Tables in "{{ current_db }}"</div>
+      <div class="table-list">
+        {% for table in tables %}
+        <a href="{{ url_for('dashboard', table=table) }}" style="text-decoration:none;color:inherit">
+          <div class="table-item">
+            <div style="font-weight:600">📊 {{ table }}</div>
+          </div>
+        </a>
+        {% endfor %}
+      </div>
+      <div style="margin-top:1.5rem;text-align:center">
+        <a href="{{ url_for('dashboard') }}" class="btn">📈 Open Dashboard</a>
+      </div>
+    </div>
+    {% elif current_db %}
+    <div style="margin-top:2rem;text-align:center;padding:2rem;background:#0f1724;border-radius:8px">
+      <div style="color:#9fb3c9">No tables found in this database</div>
+    </div>
+    {% endif %}
+  </div>
+
+  <script>
+    // Drag and drop functionality
+    const uploadArea = document.querySelector('.upload-area');
+    const fileInput = document.getElementById('fileInput');
+
+    ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
+      uploadArea.addEventListener(eventName, preventDefaults, false);
+    });
+
+    function preventDefaults(e) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+
+    ['dragenter', 'dragover'].forEach(eventName => {
+      uploadArea.addEventListener(eventName, () => {
+        uploadArea.style.background = 'rgba(0,229,255,0.1)';
+      }, false);
+    });
+
+    ['dragleave', 'drop'].forEach(eventName => {
+      uploadArea.addEventListener(eventName, () => {
+        uploadArea.style.background = '';
+      }, false);
+    });
+
+    uploadArea.addEventListener('drop', (e) => {
+      const dt = e.dataTransfer;
+      const files = dt.files;
+      if (files.length > 0) {
+        fileInput.files = files;
+        fileInput.form.submit();
+      }
+    }, false);
+  </script>
+</body>
+</html>

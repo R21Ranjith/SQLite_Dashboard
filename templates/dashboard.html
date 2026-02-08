@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>SQLite Dashboard</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    :root{
+      --bg-dark:#0f1a2b;--bg-card:#1b2234;--accent:#00e5ff;--text-light:#e0e6ed;--border:#2b3650;
+    }
+    body{background:var(--bg-dark);color:var(--text-light);font-family:Segoe UI, Tahoma, sans-serif;margin:0;padding:1rem;}
+    header{display:flex;align-items:center;justify-content:space-between;gap:1rem}
+    h1{margin:0;color:var(--accent);font-size:1.8rem}
+    .container{max-width:1400px;margin:1rem auto;background:var(--bg-card);padding:1rem;border-radius:10px;border:1px solid var(--border)}
+    .nav-bar{background:#0b1320;padding:0.8rem;border-radius:8px;border:1px solid var(--border);margin-bottom:1rem;display:flex;gap:1rem;align-items:center;flex-wrap:wrap}
+    .btn{background:var(--accent);color:#000;border:none;padding:8px 16px;border-radius:6px;cursor:pointer;font-weight:600;text-decoration:none;display:inline-block;transition:all 0.3s}
+    .btn:hover{background:#00cceb;transform:translateY(-1px)}
+    .btn-secondary{background:#2b3650;color:var(--text-light)}
+    .btn-secondary:hover{background:#3a4660}
+    select{background:#0f1724;color:var(--text-light);border:1px solid var(--border);padding:8px;border-radius:6px;min-width:150px}
+    .kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:0.8rem;margin-bottom:1rem}
+    .kpi{background:linear-gradient(180deg,rgba(255,255,255,0.02),transparent);padding:1rem;border-radius:8px;border:1px solid var(--border);text-align:center}
+    .kpi .label{color:#9fb3c9;font-size:0.85rem;margin-bottom:0.3rem}
+    .kpi .value{font-size:1.6rem;font-weight:700;color:var(--accent)}
+    .charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(400px,1fr));gap:1rem;margin-bottom:1rem}
+    .card{background:#0f1724;padding:1rem;border-radius:8px;border:1px solid var(--border)}
+    .chart-wrap{height:300px;position:relative}
+    .filters{background:#08111b;padding:1rem;border-radius:8px;border:1px solid var(--border);margin-bottom:1rem}
+    .filter-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:0.8rem;margin-top:0.8rem}
+    .filter-item label{display:block;color:#9fb3c9;font-size:0.85rem;margin-bottom:0.3rem}
+    .filter-item input,.filter-item select{width:100%;background:#0f1724;color:var(--text-light);border:1px solid var(--border);padding:6px;border-radius:4px}
+    .table-responsive{overflow-x:auto;border:1px solid var(--border);border-radius:8px;padding:0.5rem;background:#08111b;max-height:600px;overflow-y:auto}
+    table{width:100%;border-collapse:collapse;color:var(--text-light);font-size:0.85rem}
+    th,td{padding:8px;border-bottom:1px solid var(--border);text-align:left}
+    thead{background:#0b1626;position:sticky;top:0;z-index:10}
+    th{font-weight:600;color:var(--accent)}
+    tr:hover{background:rgba(0,229,255,0.03)}
+    .section-title{color:var(--accent);margin-bottom:0.8rem;font-size:1.1rem;font-weight:600}
+    .query-section{background:#08111b;padding:1rem;border-radius:8px;border:1px solid var(--border);margin-top:1rem}
+    textarea{width:100%;background:#0f1724;color:var(--text-light);border:1px solid var(--border);padding:0.8rem;border-radius:6px;font-family:monospace;min-height:100px}
+    .stat-card{background:#08111b;padding:0.8rem;border-radius:6px;border:1px solid var(--border);margin-bottom:0.5rem}
+    @media(max-width:900px){.charts{grid-template-columns:1fr}}
+  </style>
+</head>
+<body>
+  <header>
+    <h1>📊 <span id="tableTitle">{{ selected_table }}</span></h1>
+    <div style="color:#9fb3c9">Database: {{ current_db }}</div>
+  </header>
+
+  <div class="container">
+    <div class="nav-bar">
+      <a href="{{ url_for('index') }}" class="btn btn-secondary">← Back to Databases</a>
+      
+      <select id="tableSelector" onchange="changeTable()">
+        <option value="">Select Table...</option>
+        {% for table in tables %}
+          <option value="{{ table }}" {% if table == selected_table %}selected{% endif %}>{{ table }}</option>
+        {% endfor %}
+      </select>
+      
+      <div style="margin-left:auto;color:#9fb3c9;font-size:0.9rem">
+        {{ total_rows }} rows · {{ total_columns }} columns
+      </div>
+    </div>
+
+    <div class="kpi-grid">
+      <div class="kpi">
+        <div class="label">Total Rows</div>
+        <div class="value">{{ total_rows }}</div>
+      </div>
+      <div class="kpi">
+        <div class="label">Total Columns</div>
+        <div class="value">{{ total_columns }}</div>
+      </div>
+      <div class="kpi">
+        <div class="label">Null Values</div>
+        <div class="value">{{ null_count }}</div>
+      </div>
+      <div class="kpi">
+        <div class="label">Numeric Columns</div>
+        <div class="value">{{ numeric_cols|length }}</div>
+      </div>
+      <div class="kpi">
+        <div class="label">Text Columns</div>
+        <div class="value">{{ categorical_cols|length }}</div>
+      </div>
+    </div>
+
+    {% if unique_values %}
+    <div class="filters">
+      <div class="section-title">🔍 Filters</div>
+      <form method="get" action="{{ url_for('dashboard') }}">
+        <input type="hidden" name="table" value="{{ selected_table }}">
+        <div class="filter-grid">
+          {% for col, values in unique_values.items() %}
+          <div class="filter-item">
+            <label>{{ col }}</label>
+            {% if values %}
+            <select name="filter_{{ col }}">
+              <option value="">All</option>
+              {% for val in values %}
+                <option value="{{ val }}" {% if current_filters.get(col) == val %}selected{% endif %}>{{ val }}</option>
+              {% endfor %}
+            </select>
+            {% else %}
+            <input type="text" name="filter_{{ col }}" value="{{ current_filters.get(col, '') }}" placeholder="Search...">
+            {% endif %}
+          </div>
+          {% endfor %}
+        </div>
+        <div style="margin-top:1rem;display:flex;gap:0.5rem">
+          <button type="submit" class="btn">Apply Filters</button>
+          <a href="{{ url_for('dashboard', table=selected_table) }}" class="btn btn-secondary">Reset</a>
+        </div>
+      </form>
+    </div>
+    {% endif %}
+
+    <div class="charts">
+      {% for col, data in chart_data.items() %}
+      <div class="card">
+        <div class="section-title">{{ col }} Distribution</div>
+        <div class="chart-wrap">
+          <canvas id="chart_{{ loop.index }}"></canvas>
+        </div>
+      </div>
+      {% endfor %}
+      
+      {% if numeric_summaries %}
+      <div class="card">
+        <div class="section-title">Numeric Summary</div>
+        <div style="padding:0.5rem">
+          {% for col, stats in numeric_summaries.items() %}
+          <div class="stat-card">
+            <div style="font-weight:600;color:var(--accent);margin-bottom:0.3rem">{{ col }}</div>
+            <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:0.5rem;font-size:0.85rem">
+              <div><span style="color:#9fb3c9">Min:</span> {{ "%.2f"|format(stats.min) }}</div>
+              <div><span style="color:#9fb3c9">Max:</span> {{ "%.2f"|format(stats.max) }}</div>
+              <div><span style="color:#9fb3c9">Avg:</span> {{ "%.2f"|format(stats.mean) }}</div>
+              <div><span style="color:#9fb3c9">Sum:</span> {{ "%.2f"|format(stats.sum) }}</div>
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+      {% endif %}
+    </div>
+
+    <div class="card" style="margin-bottom:1rem">
+      <div class="section-title">📋 Column Information</div>
+      <div class="table-responsive">
+        <table>
+          <thead>
+            <tr>
+              <th>Column Name</th>
+              <th>Data Type</th>
+              <th>Non-Null</th>
+              <th>Null</th>
+              <th>Unique Values</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for col in column_info %}
+            <tr>
+              <td><strong>{{ col.name }}</strong></td>
+              <td>{{ col.type }}</td>
+              <td>{{ col.non_null }}</td>
+              <td>{{ col.null }}</td>
+              <td>{{ col.unique }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="section-title">📄 Data Preview (First 100 rows)</div>
+      <div class="table-responsive">
+        {{ preview_html | safe }}
+      </div>
+    </div>
+
+    <div class="query-section">
+      <div class="section-title">💻 Custom SQL Query</div>
+      <form id="queryForm">
+        <textarea id="queryInput" placeholder="SELECT * FROM {{ selected_table }} LIMIT 10">SELECT * FROM {{ selected_table }} LIMIT 10</textarea>
+        <button type="button" onclick="executeQuery()" class="btn" style="margin-top:0.5rem">Run Query</button>
+      </form>
+      <div id="queryResult" style="margin-top:1rem"></div>
+    </div>
+  </div>
+
+  <script type="text/javascript">
+    var chartDataRaw = '{{ chart_data_json | safe }}';
+    var chartData = JSON.parse(chartDataRaw);
+    var chartIndex = 1;
+    
+    for (var col in chartData) {
+      if (chartData.hasOwnProperty(col)) {
+        var data = chartData[col];
+        var canvasId = 'chart_' + chartIndex;
+        var canvas = document.getElementById(canvasId);
+        
+        if (canvas) {
+          var ctx = canvas.getContext('2d');
+          new Chart(ctx, {
+            type: 'bar',
+            data: {
+              labels: data.labels,
+              datasets: [{
+                label: col,
+                data: data.values,
+                backgroundColor: 'rgba(0, 229, 255, 0.6)',
+                borderColor: 'rgba(0, 229, 255, 1)',
+                borderWidth: 1
+              }]
+            },
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              plugins: {
+                legend: { display: false }
+              },
+              scales: {
+                y: { beginAtZero: true }
+              }
+            }
+          });
+        }
+        chartIndex = chartIndex + 1;
+      }
+    }
+
+    function changeTable() {
+      var selector = document.getElementById('tableSelector');
+      var table = selector.value;
+      var dashboardUrl = '{{ url_for("dashboard") }}';
+      if (table) {
+        window.location.href = dashboardUrl + '?table=' + table;
+      }
+    }
+
+    function executeQuery() {
+      var query = document.getElementById('queryInput').value;
+      var resultDiv = document.getElementById('queryResult');
+      var queryUrl = '{{ url_for("custom_query") }}';
+      
+      resultDiv.innerHTML = '<p style="color:#9fb3c9">Executing query...</p>';
+      
+      fetch(queryUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: 'query=' + encodeURIComponent(query)
+      })
+      .then(function(res) {
+        return res.json();
+      })
+      .then(function(data) {
+        if (data.error) {
+          resultDiv.innerHTML = '<div style="color:#dc3545;padding:1rem;background:#08111b;border-radius:6px">Error: ' + data.error + '</div>';
+        } else {
+          resultDiv.innerHTML = '<div style="color:#00e564;margin-bottom:0.5rem">✓ Query executed successfully (' + data.rows + ' rows)</div><div class="table-responsive">' + data.html + '</div>';
+        }
+      })
+      .catch(function(err) {
+        resultDiv.innerHTML = '<div style="color:#dc3545">Error: ' + err.message + '</div>';
+      });
+    }
+  </script>
+</body>
+</html>
